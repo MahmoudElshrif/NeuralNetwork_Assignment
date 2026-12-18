@@ -1,39 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import List, Optional
+from NeuralNetwork.activations import *
 
 import numpy as np
-
-
-class Activation(ABC):
-    @abstractmethod
-    def forward(self, input):
-        pass
-    
-    @abstractmethod
-    def derivative(self, input):
-        pass
-
-
-class ReLU(Activation):
-    def forward(self, z):
-        return np.maximum(0, z)
-
-    def derivative(self, z):
-        return (z > 0).astype(z.dtype)
-
-    def __str__(self):
-        return "relu"
-
-class Sigmoid(Activation):
-    def forward(self, z):
-        return 1 / (1 + np.exp(-z))
-
-    def derivative(self, z):
-        s = self.forward(z)
-        return s * (1 - s)
-
-    def __str__(self):
-        return "sigmoid"
 
 
 class ErrorMessure(ABC):
@@ -53,22 +22,40 @@ class MSE(ErrorMessure):
     def backward(self,x, y):
         return 2 * (x - y) / x.size
 
+
+
 class NeuralNetwork:
-    
-    def __init__(self, sizes: List[int], activation : Optional[List[Activation]] = []):
+    def __init__(self, sizes: List[int], activation : Optional[List[Activation]] = None):
         self.layers = []
+        if(activation == None):
+            activation = [ReLU()]
         for i in range(1,len(sizes)):
-            act = ReLU()
-            if(i < len(activation)):
-                act = activation[i]
+            act = activation[i % len(activation)]
             self.layers.append(Layer(sizes[i - 1],sizes[i], act, (i == len(sizes) - 1)))
     
-    def evaluate(self):
-        pass
+    def evaluate(self, X, y, loss=None):
+        loss = loss or MSE()
+        return np.mean([loss.forward(self.predict(x), t) for x, t in zip(X, y)])
     
-    def train(self, learning_rate = 0.01):
-        pass
-    
+    def train(self, X, y, epochs=1000, learning_rate=0.001, loss=None, shuffle=True):
+        loss = loss or MSE()
+        history = []
+
+        for epoch in range(epochs):
+            order = np.random.permutation(len(X)) if shuffle else np.arange(len(X))
+            total = 0.0
+
+            for i in order:
+                pred = self.predict(X[i])                    
+                total += loss.forward(pred,y[i])
+                grad = loss.backward(pred, y[i])             
+                for layer in self.layers[::-1]:          
+                    grad = layer.backward(grad, learning_rate)
+
+            history.append(total / len(X))
+
+        return history
+
     
     def predict(self, input):
         for i in self.layers:
@@ -105,7 +92,7 @@ class NeuralNetwork:
         while(index < len(data)):
             in_size = int(data[index])
             layer_size = int(data[index + 1])
-            activation = data[index + 2]
+            activation = Activation.from_string(data[index + 2])
             index += 3
             
             weights = np.zeros((in_size,layer_size))
@@ -138,7 +125,7 @@ class Layer:
         self.activation = activation
         self.is_output = is_output
         
-        self.weights = np.random.randn(self.in_size,self.layer_size)
+        self.weights = np.random.randn(self.in_size,self.layer_size) * np.sqrt(2.0 / in_size)
         self.biases = np.random.randn(self.layer_size)
         
         self.last_inputs = None
@@ -151,8 +138,18 @@ class Layer:
         self.last_z = inputs @ self.weights + self.biases
         return self.activation.forward(self.last_z)
     
-    def backward(self, graident, learning_rate = 0.01):
-        pass
+    def backward(self, graident, learning_rate = 0.001):
+        delta = graident * self.activation.derivative(self.last_z)    
+
+        dW = np.outer(self.last_inputs, delta)                            
+        db = delta                                                       
+
+        grad_input = self.weights @ delta                              
+
+        self.weights -= learning_rate * dW
+        self.biases -= learning_rate * db
+
+        return grad_input
 
     def get_as_list(self):
         data = [self.in_size,self.layer_size ,str(self.activation)]
