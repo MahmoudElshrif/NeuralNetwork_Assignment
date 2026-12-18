@@ -17,7 +17,7 @@ from NeuralNetwork.neural_network import NeuralNetwork
 
 features_count = 58
 
-def evaluate_chromosome(chromosome: BinaryChromosome, x_train, y_train, x_test, y_test, epochs = 8):
+def evaluate_chromosome(chromosome: BinaryChromosome, x_train, y_train, x_test, y_test, epochs = 30):
     mask = np.array(chromosome.genes, dtype=bool)
 
     # a chromosome with no features can't be trained
@@ -37,9 +37,9 @@ def evaluate_chromosome(chromosome: BinaryChromosome, x_train, y_train, x_test, 
     nn = NeuralNetwork(layers,[ReLU(), ReLU(), Linear()])
     
     
-    nn.train(x_train,y_train,epochs=epochs)
+    nn.train(x_train,y_train,epochs=epochs, learning_rate=0.01,batch_size=128)
     
-    return nn.evaluate(x_test,y_test) + 0.0005 * input_size
+    return nn.evaluate(x_test,y_test) + 0.0003 * input_size
 
 
 def make_chormosome():
@@ -57,8 +57,8 @@ def make_chromosome_maker(seed_genes):
     return maker
 
 config = GAHyperparameters(
-    population_size=7,
-    generations=10,
+    population_size=10,
+    generations=20,
     penalty_weight=10000,
 )
 
@@ -100,6 +100,11 @@ def prepare_data():
     x_train, x_val, y_train, y_val = train_test_split(x_temp, y_temp, test_size=0.25, random_state=42)
 
 
+    y_mean, y_std = y_train.mean(), y_train.std()
+    y_train = (y_train - y_mean) / y_std
+    y_val   = (y_val   - y_mean) / y_std
+    y_test  = (y_test  - y_mean) / y_std
+    
     scaler = StandardScaler().fit(x_train)
     x_train, x_val, x_test = (np.clip(scaler.transform(a), -5, 5) for a in (x_train, x_val, x_test))
     rng = np.random.default_rng(0)
@@ -117,8 +122,10 @@ def prepare_data():
 data = prepare_data()
 
 
+full_epochs = 50
+
 all_mask = [1 for i in range(58)]
-eval_all = evaluate_chromosome(BinaryChromosome(58,genes=all_mask),data["x_train"],data["y_train"],data["x_val"],data["y_val"],epochs=15)
+eval_all = evaluate_chromosome(BinaryChromosome(58,genes=all_mask),data["x_train"],data["y_train"],data["x_val"],data["y_val"],epochs=full_epochs)
 best_three = [(eval_all,all_mask)]
 
 print("done")
@@ -127,8 +134,8 @@ print("done")
 with open("train results.txt","a", encoding="utf-8") as f:
     gene = "".join([str(i) for i in all_mask])
             
-    # f.write(f"{gene} {eval_all}\n")
-    # f.flush()
+    f.write(f"{gene} {eval_all}\n")
+    f.flush()
     index = 1
     while True:
         t = time.time()
@@ -137,7 +144,7 @@ with open("train results.txt","a", encoding="utf-8") as f:
 
         best = gen.run()
         
-        acc = evaluate_chromosome(best,data["x_train"],data["y_train"],data["x_val"],data["y_val"],epochs=15)
+        acc = evaluate_chromosome(best,data["x_train"],data["y_train"],data["x_val"],data["y_val"],epochs=full_epochs)
         
         if best.genes not in [g for _, g in best_three]:
             best_three.append((acc,list(best.genes)))

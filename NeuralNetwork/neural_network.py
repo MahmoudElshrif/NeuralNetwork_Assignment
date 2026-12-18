@@ -30,30 +30,32 @@ class NeuralNetwork:
         if(activation == None):
             activation = [ReLU()]
         for i in range(1,len(sizes)):
-            act = activation[i % len(activation)]
+            act = activation[(i - 1) % len(activation)]
             self.layers.append(Layer(sizes[i - 1],sizes[i], act, (i == len(sizes) - 1)))
     
     def evaluate(self, X, y, loss=None):
         loss = loss or MSE()
-        return np.mean([loss.forward(self.predict(x), t) for x, t in zip(X, y)])
+        y = np.asarray(y, dtype=float).reshape(len(X), -1)
+        return loss.forward(self.predict(X), y)
     
-    def train(self, X, y, epochs=1000, learning_rate=0.001, loss=None, shuffle=True):
+    def train(self, X, y, epochs=1000, learning_rate=0.001, loss=None, shuffle=True, batch_size = 256):
         loss = loss or MSE()
-        history = []
+        X = np.asarray(X, dtype=float)
+        y = np.asarray(y, dtype=float).reshape(len(X), -1)
+        n, history = len(X), []
 
         for epoch in range(epochs):
-            order = np.random.permutation(len(X)) if shuffle else np.arange(len(X))
+            order = np.random.permutation(n) if shuffle else np.arange(n)
             total = 0.0
-
-            for i in order:
-                pred = self.predict(X[i])                    
-                total += loss.forward(pred,y[i])
-                grad = loss.backward(pred, y[i])             
-                for layer in self.layers[::-1]:          
+            for start in range(0, n, batch_size):
+                idx = order[start:start + batch_size]
+                pred = self.predict(X[idx])
+                total += loss.forward(pred, y[idx]) * len(idx)
+                grad = loss.backward(pred, y[idx])
+                for layer in self.layers[::-1]:
                     grad = layer.backward(grad, learning_rate)
-
-            history.append(total / len(X))
-
+            history.append(total / n)
+            
         return history
 
     
@@ -126,14 +128,14 @@ class Layer:
         self.is_output = is_output
         
         self.weights = np.random.randn(self.in_size,self.layer_size) * np.sqrt(2.0 / in_size)
-        self.biases = np.random.randn(self.layer_size)
+        self.biases = np.zeros(self.layer_size)
         
         self.last_inputs = None
         self.last_z = None
         
     
     def forward(self, inputs):
-        inputs = np.asarray(inputs)
+        inputs = np.atleast_2d(np.asarray(inputs, dtype=float))
         self.last_inputs = inputs
         self.last_z = inputs @ self.weights + self.biases
         return self.activation.forward(self.last_z)
@@ -141,10 +143,10 @@ class Layer:
     def backward(self, graident, learning_rate = 0.001):
         delta = graident * self.activation.derivative(self.last_z)    
 
-        dW = np.outer(self.last_inputs, delta)                            
-        db = delta                                                       
+        dW = self.last_inputs.T @ delta                            
+        db = delta.sum(axis=0)                                
 
-        grad_input = self.weights @ delta                              
+        grad_input = delta @ self.weights.T                          
 
         self.weights -= learning_rate * dW
         self.biases -= learning_rate * db
